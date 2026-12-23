@@ -1,70 +1,59 @@
-# Titanic · прогноз выживания пассажиров
+# Titanic survival prediction
 
-Что сильнее меняет точность прогноза на Titanic — выбор алгоритма или новые признаки? На семи исходных полях лучшую среднюю accuracy показала нейросеть PyTorch (**82,87%**). После добавления трёх признаков и настройки регуляризации лидером стала логистическая регрессия (**83,43%**). На отложенной выборке она верно классифицировала **148 из 179 пассажиров (82,68%)**.
+**English** · [Русский](README.ru.md) · [Analysis notebook (Russian)](notebooks/titanic_classification.ipynb) · [PyTorch classifier](src/torch_mlp.py)
 
-[Открыть ноутбук с результатами, графиками и анализом ошибок](titanic_classification.ipynb)
+Which improved survival predictions more on this dataset, switching algorithms or designing features? With seven input fields, the neural network led at **82.87%** accuracy. Three new features brought logistic regression from 79.63% to 83.01%. Tuning regularization raised it to **83.43%** on five-fold cross-validation.
 
-## Сравнение моделей
+On the 179 passengers set aside for the final check, logistic regression classified **148 correctly (82.68%)**. These are local results on labeled passengers from `train.csv`.
 
-Средняя доля верных ответов на одних и тех же пяти фолдах. В последнем столбце показан результат подбора параметров на лучшем из проверенных для алгоритма наборов признаков.
+## Experiment
 
-| Модель | 7 исходных полей | 7 полей + 3 признака | После настройки |
+Each model used the same five stratified folds on 712 passengers. The first two columns compare feature sets at fixed model settings. The last column tunes each model on its preferred feature set.
+
+| Model | 7 original fields | 7 fields + 3 features | After tuning |
 |---|---:|---:|---:|
-| Логистическая регрессия | 79,63% | **83,01%** | **83,43%** |
-| Случайный лес | 80,62% | 81,04% | 82,30% |
-| Градиентный бустинг | 82,58% | 82,30% | 82,59% |
-| Нейросеть PyTorch | **82,87%** | 82,44% | 82,87% |
+| Logistic regression | 79.63% | **83.01%** | **83.43%** |
+| Random forest | 80.62% | 81.04% | 82.30% |
+| Gradient boosting | 82.58% | 82.30% | 82.59% |
+| PyTorch MLP | **82.87%** | 82.44% | 82.87% |
 
-Для регрессии и леса поиск параметров шёл на десяти признаках, для бустинга и нейросети — на семи. Для регрессии лучший результат дали `C=10` и `C=100`. При равных средних `GridSearchCV` выбрал первое значение. Для леса и бустинга `RandomizedSearchCV` проверил по десять комбинаций параметров.
+Logistic regression and the forest used ten fields for tuning. Boosting and the neural network used seven. Logistic regression tied at `C=10` and `C=100`. The search selected the first tied value, `C=10`.
 
-### От ошибок к признакам
+### From errors to features
 
-Исходные поля — `Pclass`, `Age`, `SibSp`, `Parch`, `Fare`, `Sex` и `Embarked`. Базовая регрессия слишком часто предсказывала выживание женщинам третьего класса. В этой группе она ошиблась 45 раз. После добавления `SexPclass` число ошибок снизилось до 38, а в итоговой модели — до 33.
+The baseline used `Pclass`, `Age`, `SibSp`, `Parch`, `Fare`, `Sex` and `Embarked`. It predicted survival too often for women in third class. Combining sex and ticket class reduced errors in this group from 45 to 38. The final model made 33 errors in the same group.
 
-| Признак | Что он описывает |
+| Feature | Definition |
 |---|---|
-| `SexPclass` | Сочетание пола и класса билета |
-| `IsChild` | Возраст до 12 лет включительно, старше 12 лет или неизвестен |
-| `BigFamily` | Семья из пяти человек и более, включая самого пассажира |
+| `SexPclass` | One category for each sex and ticket-class combination |
+| `IsChild` | Age 12 or younger, older than 12, or unknown |
+| `BigFamily` | At least five family members aboard, including the passenger |
 
-Обращение из имени (`Title`) отдельно прибавило регрессии 2,11 процентного пункта. Поверх трёх признаков из таблицы оно снизило accuracy на 0,98 пункта. В итоговую модель `Title` не вошёл.
+Adding a title extracted from the passenger's name improved the baseline by 2.11 percentage points. Adding it on top of the three features above cost 0.98 points, so the final model leaves it out.
 
-### Эксперимент с PyTorch
+### What the neural network added
 
-Сеть с одним скрытым слоем обучается с помощью Adam и `BCEWithLogitsLoss`. На каждом внешнем фолде для ранней остановки выделялось 20% обучающей части. Затем новый конвейер обучался на всех тренировочных строках внешнего фолда с выбранным числом эпох. Средняя accuracy снизилась с 82,87% до 82,44%.
+The [PyTorch classifier](src/torch_mlp.py) works with scikit-learn pipelines and grid search. A grid of 24 configurations selected the original settings of 16 hidden units, 100 epochs, `lr=0.01` and `weight_decay=0`.
 
-Отдельный поиск по 24 комбинациям вернул исходные настройки — 16 скрытых нейронов, `lr=0.01`, 100 эпох и `weight_decay=0`. У сети получилось 590 верных прогнозов из 712, у настроенной регрессии — 594. В группе мужчин первого класса сеть допустила меньше ошибок (33 против 38).
+In a separate experiment, 20% of each outer training fold was used to choose the epoch with the lowest validation loss. A fresh pipeline then trained on the full outer training fold for that many epochs. Mean accuracy fell from 82.87% to 82.44%.
 
-## Как проверялось качество
+### How to interpret the difference
 
-- Из 891 размеченной строки отложены 179 с сохранением доли классов. Для остальных 712 строк зафиксированы пять разбиений `StratifiedKFold` и `random_state=42`.
-- Заполнение пропусков, масштабирование и кодирование категорий обучаются на тренировочной части каждого фолда. Для анализа ошибок каждый пассажир получает прогноз модели, обученной на остальных фолдах.
-- Признаки и параметры выбирались на одних и тех же фолдах. Это может завышать лучшую оценку. Разрыв в четыре ответа между лидерами мал. Пассажиры с общим билетом могли попасть в разные фолды.
-- Отложенная выборка уже использовалась в предыдущей версии проекта, что ограничивает независимость проверки. Все оценки в проекте получены на размеченных данных `train.csv`.
+The [preprocessing pipeline](src/ml_tools.py) learns imputation, scaling and categorical encoding from each training split. Feature and parameter choices reuse the same folds, so the best CV score may be optimistic. The top two models differed by only four correct out-of-fold predictions (594 vs. 590). Passengers on the same ticket could be split across folds. The holdout result was already known from an earlier project version, which limits its independence.
 
-## Как воспроизвести
+## Reproduce the results
 
-Данные из [соревнования Kaggle Titanic](https://www.kaggle.com/competitions/titanic/data) лежат в [kaggle_datasets/titanic](../kaggle_datasets/titanic). Нужны `train.csv` и `test.csv`. Для другой папки измените `DATA` в первой ячейке с кодом.
-
-Команды для запуска из корня репозитория в Linux. Проверено на Python 3.13.5 с CPU-версией PyTorch. Видеокарта не требуется.
+1. Download the two Kaggle CSVs following the [data instructions](data/README.md).
+2. Run the following commands from the repository root. The setup was tested on Linux with Python 3.13.5 and CPU PyTorch.
 
 ```bash
-cd titanik_project_2
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
 ```
 
-1. Откройте [titanic_classification.ipynb](titanic_classification.ipynb) в VS Code с расширением Jupyter и выберите ядро из `.venv`.
-2. Перезапустите ядро и выполните все ячейки сверху вниз. Рабочая папка ядра — `titanik_project_2`.
-3. В разделе 6.9 сравните четыре алгоритма, в разделе 7 проверьте итоговую accuracy. Раздел 8 обучит выбранный конвейер на всех 891 строках и запишет 418 прогнозов в `submission.csv`. Повторный запуск обновит файл.
+3. Open [the notebook](notebooks/titanic_classification.ipynb) in VS Code with the Jupyter extension. Select the `.venv` kernel, restart it and run all cells. The working directory can be the repository root or `notebooks/`.
+4. Section 6.9 compares the four models. Section 7 checks the selected pipeline on the holdout. Section 8 refits it on all 891 labeled passengers and writes 418 predictions to `submission.csv` in the repository root. Repeating the run replaces that file.
 
-## Где искать код
-
-| Файл | Содержание |
-|---|---|
-| [titanic_classification.ipynb](titanic_classification.ipynb) | Разбиение данных, гипотезы, эксперименты, графики, выводы и прогнозы |
-| [ml_tools.py](ml_tools.py) | Обработка числовых и категориальных признаков, сравнение оценок и перестановочная важность |
-| [torch_mlp.py](torch_mlp.py) | Архитектура сети, цикл обучения, ранняя остановка и методы для совместимости со scikit-learn |
-| [requirements.txt](requirements.txt) | Версии библиотек для запуска ноутбука |
+The notebook includes saved tables and plots for readers who want to inspect the experiment without downloading the data.
